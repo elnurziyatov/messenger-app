@@ -77,11 +77,11 @@ body {
   }
 
   .chat-bubble-sent {
-    @apply bg-blue-700 text-white rounded-2xl rounded-br-sm px-4 py-2.5 max-w-xs lg:max-w-md shadow-msg-sent;
+  @apply bg-blue-700 text-black rounded-2xl rounded-br-sm px-4 py-2.5 max-w-xs lg:max-w-md shadow-msg-sent;
   }
 
   .chat-bubble-received {
-    @apply bg-[#1e1e2e] text-white rounded-2xl rounded-bl-sm px-4 py-2.5 max-w-xs lg:max-w-md border border-white/5;
+  @apply bg-[#1e1e2e] text-black rounded-2xl rounded-bl-sm px-4 py-2.5 max-w-xs lg:max-w-md border border-white/5;
   }
 
   .sidebar-item {
