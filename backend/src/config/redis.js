@@ -20,7 +20,9 @@ const connectRedis = async () => {
     return redisClient;
   } catch (error) {
     console.warn('⚠️  Redis not available, using in-memory fallback');
-    return createMemoryStore();
+    redisClient?.disconnect();
+    redisClient = createMemoryStore();
+    return redisClient;
   }
 };
 
@@ -30,7 +32,7 @@ const createMemoryStore = () => {
   return {
     get: async (key) => store.get(key) || null,
     set: async (key, value, ...args) => { store.set(key, value); return 'OK'; },
-    setex: async (key, seconds, value) => { store.set(key, value); setTimeout(() => store.delete(key), seconds * 1000); return 'OK'; },
+    setex: async (key, seconds, value) => { store.set(key, value); setTimeout(() => store.delete(key), seconds * 1000).unref(); return 'OK'; },
     del: async (key) => { store.delete(key); return 1; },
     exists: async (key) => store.has(key) ? 1 : 0,
     expire: async () => 1,

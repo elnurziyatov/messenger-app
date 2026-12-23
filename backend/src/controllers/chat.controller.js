@@ -1,6 +1,7 @@
 const Chat = require('../models/Chat');
 const Message = require('../models/Message');
 const User = require('../models/User');
+const { isChatMember } = require('../utils/chatAccess');
 
 // @GET /api/chats - Get all chats for current user
 exports.getChats = async (req, res) => {
@@ -172,6 +173,10 @@ exports.deleteMessage = async (req, res) => {
     const { chatId, messageId } = req.params;
     const { deleteForEveryone } = req.body;
 
+    if (!(await isChatMember(chatId, req.user._id))) {
+      return res.status(403).json({ success: false, message: 'Not in this chat.' });
+    }
+
     const message = await Message.findOne({ _id: messageId, chat: chatId });
     if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
 
@@ -222,10 +227,14 @@ exports.editMessage = async (req, res) => {
 // @POST /api/chats/:chatId/messages/:messageId/react
 exports.reactToMessage = async (req, res) => {
   try {
-    const { messageId } = req.params;
+    const { chatId, messageId } = req.params;
     const { emoji } = req.body;
 
-    const message = await Message.findById(messageId);
+    if (!(await isChatMember(chatId, req.user._id))) {
+      return res.status(403).json({ success: false, message: 'Not in this chat.' });
+    }
+
+    const message = await Message.findOne({ _id: messageId, chat: chatId });
     if (!message) return res.status(404).json({ success: false, message: 'Message not found.' });
 
     const reaction = message.reactions.find(r => r.emoji === emoji);

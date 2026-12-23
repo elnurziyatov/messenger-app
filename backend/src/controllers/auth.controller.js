@@ -1,10 +1,12 @@
 const crypto = require('crypto');
 const User = require('../models/User');
 const { generateTokens, verifyRefreshToken } = require('../utils/jwt.utils');
-const { sendPasswordResetEmail, sendOTPEmail } = require('../utils/email.utils');
+const { sendOTPEmail } = require('../utils/email.utils');
 const { getRedis } = require('../config/redis');
 
 const REFRESH_TOKEN_EXPIRE = 7 * 24 * 60 * 60; // 7 days in seconds
+const RESET_CODE_TTL_MS = 10 * 60 * 1000; // the email promises 10 minutes
+const RESET_REPLY = 'If an account exists, a reset code has been sent.';
 
 // Helper to set refresh token cookie
 const setRefreshCookie = (res, token) => {
@@ -139,7 +141,8 @@ exports.refreshToken = async (req, res) => {
     const redis = getRedis();
     if (redis) {
       const storedToken = await redis.get(`refresh:${decoded.id}`);
-      if (storedToken && storedToken !== token) {
+      // Logout and password reset delete the stored token, so a missing one is refused too.
+      if (storedToken !== token) {
         return res.status(401).json({ success: false, message: 'Invalid refresh token.' });
       }
     }
@@ -173,20 +176,20 @@ exports.forgotPassword = async (req, res) => {
 
     // Always return success to prevent email enumeration
     if (!user) {
-      return res.json({ success: true, message: 'If an account exists, a reset email has been sent.' });
+      return res.json({ success: true, message: RESET_REPLY });
     }
 
     // Generate OTP
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
     const token = crypto.createHash('sha256').update(otp).digest('hex');
 
     user.resetPasswordToken = token;
-    user.resetPasswordExpires = Date.now() + 60 * 60 * 1000; // 1 hour
+    user.resetPasswordExpires = Date.now() + RESET_CODE_TTL_MS;
     await user.save({ validateBeforeSave: false });
 
     await sendOTPEmail(user, otp);
 
-    res.json({ success: true, message: 'Reset code sent to your email.' });
+    res.json({ success: true, message: RESET_REPLY });
   } catch (error) {
     console.error('Forgot password error:', error);
     res.status(500).json({ success: false, message: 'Failed to send reset email.' });
@@ -196,22 +199,21 @@ exports.forgotPassword = async (req, res) => {
 // @POST /api/auth/reset-password
 exports.resetPassword = async (req, res) => {
   try {
-    const { token, otp, password } = req.body;
-
-    let hashedToken;
-    if (otp) {
-      hashedToken = crypto.createHash('sha256').update(otp).digest('hex');
-    } else {
-      hashedToken = token;
+    const { email, otp, password } = req.body;
+    if (![email, otp, password].every((value) => typeof value === 'string' && value)) {
+      return res.status(400).json({ success: false, message: 'Email, code and new password are required.' });
     }
 
+    // The code is only valid for the account it was sent to. Without the email, a guess
+    // would be tried against every account with an open reset.
     const user = await User.findOne({
-      resetPasswordToken: hashedToken,
+      email: email.toLowerCase(),
+      resetPasswordToken: crypto.createHash('sha256').update(otp).digest('hex'),
       resetPasswordExpires: { $gt: Date.now() },
     });
 
     if (!user) {
-      return res.status(400).json({ success: false, message: 'Invalid or expired reset token.' });
+      return res.status(400).json({ success: false, message: 'Invalid or expired reset code.' });
     }
 
     user.password = password;
