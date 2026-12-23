@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/elnurziyatov/messenger-app/actions/workflows/ci.yml/badge.svg)](https://github.com/elnurziyatov/messenger-app/actions/workflows/ci.yml)
 
-A real-time messaging web app with private chats, groups, media and voice notes. I built it to learn WebSockets, token-based sign-in and access control.
+A real-time messaging web app with private chats, groups, media and voice notes.
 
 **Stack:** Node.js · Express · Socket.IO · MongoDB (Mongoose) · Redis · React 18 · Zustand · Tailwind CSS · Cloudinary
 
