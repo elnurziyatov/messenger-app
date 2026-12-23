@@ -35,7 +35,7 @@ const ForgotPasswordPage = () => {
 
   const onResetPassword = async (data) => {
     try {
-      await authAPI.resetPassword({ otp: data.otp, password: data.password });
+      await authAPI.resetPassword({ email, otp: data.otp, password: data.password });
       setStep('done');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Failed to reset password.');

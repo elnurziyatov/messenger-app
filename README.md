@@ -1,213 +1,102 @@
-# 💬 Messenger — Full-Stack Real-Time Messaging App
+# Messenger
 
-A production-ready, modern messaging application inspired by Telegram and WhatsApp, built with Node.js, React, Socket.IO, and MongoDB.
+[![CI](https://github.com/elnurziyatov/messenger-app/actions/workflows/ci.yml/badge.svg)](https://github.com/elnurziyatov/messenger-app/actions/workflows/ci.yml)
 
----
+A real-time messaging web app with private chats, groups, media and voice notes.
 
-## 🚀 Quick Start
+**Stack:** Node.js · Express · Socket.IO · MongoDB (Mongoose) · Redis · React 18 · Zustand · Tailwind CSS · Cloudinary
+
+## What it does
+
+- Private chats, group chats and saved messages
+- Text, photos, videos, files and recorded voice notes
+- Reply, forward, react, edit, and delete for yourself or for everyone
+- Typing, recording, online and seen indicators
+- Sign-in by email or username, password reset with a code sent by email
+- Browser notifications while the app is open
+
+## How it works
+
+```mermaid
+flowchart LR
+    UI[React client] -- REST: sign-in, history, uploads --> API[Express API]
+    UI <-- Socket.IO: messages, presence --> WS[Socket handler]
+    API --> DB[(MongoDB)]
+    WS --> DB
+    API --> R[(Redis, refresh tokens)]
+    API --> C[Cloudinary, media]
+```
+
+- **Rooms.** Each chat is a Socket.IO room, and each user also has a personal room for unread counts. A socket enters a chat's room only after the server checks that the user belongs to the chat.
+- **Input from sockets.** `express-mongo-sanitize` protects only HTTP requests. Socket handlers therefore accept only real ObjectIds, so a payload such as `{ "$ne": null }` never reaches a query.
+- **Sessions.** Access tokens live for 15 minutes in memory. The refresh token is in an `httpOnly` cookie, is replaced on every use and is compared with the stored copy. Logging out or resetting the password removes that copy, so the old token stops working.
+- **Password reset.** The 6-digit code comes from a cryptographic random generator, is stored as a hash, expires in 10 minutes and works only for the account it was sent to. The endpoint is rate limited and does not reveal whether an email is registered.
+- **Redis is optional.** Without it the server keeps refresh tokens in memory, so a restart signs everyone out.
+
+## Run it
+
+You need Node.js 22, MongoDB and a Cloudinary account for uploads.
 
 ```bash
-# 1. Clone / extract the project
-cd messenger
-
-# 2. Install all dependencies
+git clone https://github.com/elnurziyatov/messenger-app.git
+cd messenger-app
+npm install
 npm run install:all
+```
 
-# 3. Set up environment variables
-cp backend/.env.example backend/.env
-cp frontend/.env.example frontend/.env
-# Edit backend/.env with your credentials
+Create `backend/.env` with the variables below, then start both parts:
 
-# 4. Start both servers
+```bash
 npm run dev
 ```
 
-Frontend → http://localhost:3000  
-Backend API → http://localhost:5000/api
+The client opens at http://localhost:3000 and the API at http://localhost:5000/api.
 
----
+## Configuration
 
-## 📋 Prerequisites
+`.env` files are git-ignored. Never commit them.
 
-- **Node.js** v18+
-- **MongoDB** (local or MongoDB Atlas)
-- **Redis** (optional — app uses in-memory fallback)
-- **Cloudinary** account (for media uploads)
+**`backend/.env`**
 
----
+| Variable | Required | Default | Meaning |
+|---|---|---|---|
+| `MONGODB_URI` | yes | | For example `mongodb://localhost:27017/messenger` |
+| `JWT_ACCESS_SECRET` | yes | | Long random value, for example from `openssl rand -hex 32` |
+| `JWT_REFRESH_SECRET` | yes | | A different long random value |
+| `JWT_ACCESS_EXPIRES`, `JWT_REFRESH_EXPIRES` | no | `15m`, `7d` | Token lifetimes |
+| `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | for uploads | | Cloudinary account |
+| `EMAIL_USER`, `EMAIL_PASS` | for password reset | | SMTP account |
+| `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_FROM` | no | `smtp.gmail.com`, `587` | SMTP server and sender |
+| `REDIS_URL` | no | `redis://localhost:6379` | Falls back to memory |
+| `CLIENT_URL` | in production | `http://localhost:3000` | Allowed origin for CORS and sockets |
+| `PORT`, `NODE_ENV` | no | `5000` | With `production`, cookies need HTTPS |
 
-## 🔧 Backend Environment Variables (`backend/.env`)
+**`frontend/.env`** (optional): `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL`, when the API is on another address.
 
-```env
-PORT=5000
-NODE_ENV=development
+## Socket events
 
-# MongoDB
-MONGODB_URI=mongodb://localhost:27017/messenger
-# OR for Atlas:
-# MONGODB_URI=mongodb+srv://user:pass@cluster.mongodb.net/messenger
+| Client sends | Server sends |
+|---|---|
+| `chat:join` | |
+| `message:send` | `message:new`, `chat:unread` |
+| `message:edit`, `message:delete`, `message:react` | `message:edited`, `message:deleted`, `message:reacted` |
+| `messages:seen` | `messages:seen` |
+| `typing:start`, `typing:stop`, `recording:start`, `recording:stop` | the same event to the others in the chat |
+| | `user:online`, `user:offline` |
 
-# JWT (change these in production!)
-JWT_ACCESS_SECRET=your_long_random_secret_here
-JWT_REFRESH_SECRET=another_long_random_secret_here
-JWT_ACCESS_EXPIRES=15m
-JWT_REFRESH_EXPIRES=7d
+## Tests
 
-# Redis (optional - uses in-memory if unavailable)
-REDIS_URL=redis://localhost:6379
-
-# Cloudinary (required for file uploads)
-CLOUDINARY_CLOUD_NAME=your_cloud_name
-CLOUDINARY_API_KEY=your_api_key
-CLOUDINARY_API_SECRET=your_api_secret
-
-# Email (optional - for password reset)
-EMAIL_HOST=smtp.gmail.com
-EMAIL_PORT=587
-EMAIL_USER=your_email@gmail.com
-EMAIL_PASS=your_app_password
-
-# Frontend URL
-CLIENT_URL=http://localhost:3000
+```bash
+npm test --prefix backend
 ```
 
-## 🎨 Frontend Environment Variables (`frontend/.env`)
+The tests cover chat access over sockets, session invalidation and password reset. CI runs them and builds the client.
 
-```env
-REACT_APP_API_URL=http://localhost:5000/api
-REACT_APP_SOCKET_URL=http://localhost:5000
-```
+## Known limits
 
----
-
-## 📁 Project Structure
-
-```
-messenger/
-├── backend/
-│   ├── src/
-│   │   ├── config/         # DB, Redis, Cloudinary
-│   │   ├── controllers/    # Business logic
-│   │   ├── middleware/     # Auth, error handling
-│   │   ├── models/         # Mongoose schemas
-│   │   ├── routes/         # Express routes
-│   │   ├── socket/         # Socket.IO handlers
-│   │   ├── utils/          # JWT, email helpers
-│   │   └── server.js       # Entry point
-│   ├── .env.example
-│   └── package.json
-│
-├── frontend/
-│   ├── src/
-│   │   ├── components/
-│   │   │   ├── chat/       # Sidebar, ChatArea, MessageBubble, etc.
-│   │   │   ├── modals/     # Settings, etc.
-│   │   │   └── ui/         # Avatar, etc.
-│   │   ├── pages/          # Auth pages, MainLayout
-│   │   ├── services/       # API, Socket
-│   │   ├── store/          # Zustand stores
-│   │   └── utils/          # Helpers
-│   ├── public/
-│   ├── .env.example
-│   └── package.json
-│
-├── package.json            # Root scripts
-└── README.md
-```
-
----
-
-## ✨ Features
-
-### Authentication
-- ✅ Register with name, username, email, phone, password
-- ✅ Login with email or username
-- ✅ JWT access + refresh token
-- ✅ Secure httpOnly refresh cookie
-- ✅ Forgot password via email OTP
-- ✅ Auto token refresh on expiry
-
-### Messaging
-- ✅ Private chats, group chats, saved messages
-- ✅ Text, images, videos, audio, voice notes, files
-- ✅ Reply to messages
-- ✅ Edit & delete messages (for me / for everyone)
-- ✅ Message reactions (emoji)
-- ✅ Forward messages
-- ✅ Delivered / seen status
-- ✅ Typing indicators
-- ✅ Recording indicators
-- ✅ Voice message recording with waveform
-
-### UI/UX
-- ✅ Dark mode first design
-- ✅ Mobile-first responsive (iPhone, Android, tablet, desktop, ultra-wide)
-- ✅ Chat folders (All, Personal, Groups, Archived)
-- ✅ User search
-- ✅ Media gallery in profile panel
-- ✅ Skeleton loaders
-- ✅ Smooth animations (Framer Motion)
-- ✅ Browser push notifications
-
-### Security
-- ✅ Rate limiting
-- ✅ Helmet (HTTP headers)
-- ✅ CORS
-- ✅ MongoDB injection sanitization
-- ✅ bcrypt password hashing
-- ✅ JWT rotation
-
----
-
-## 🔌 Socket Events
-
-| Event | Direction | Description |
-|-------|-----------|-------------|
-| `message:send` | Client → Server | Send a message |
-| `message:new` | Server → Client | Receive a message |
-| `message:edit` | Client → Server | Edit a message |
-| `message:edited` | Server → Client | Message was edited |
-| `message:delete` | Client → Server | Delete a message |
-| `message:deleted` | Server → Client | Message was deleted |
-| `message:react` | Client → Server | React to a message |
-| `message:reacted` | Server → Client | Reaction updated |
-| `messages:seen` | Client → Server | Mark messages as seen |
-| `typing:start` | Client → Server | User started typing |
-| `typing:stop` | Client → Server | User stopped typing |
-| `recording:start` | Client → Server | User started recording |
-| `recording:stop` | Client → Server | User stopped recording |
-| `user:online` | Server → Client | User came online |
-| `user:offline` | Server → Client | User went offline |
-
----
-
-## 🚢 Deployment
-
-### Backend (Railway/Render/Fly.io)
-1. Set all environment variables
-2. Set `NODE_ENV=production`
-3. Deploy with `npm start`
-
-### Frontend (Vercel/Netlify)
-1. Set `REACT_APP_API_URL` and `REACT_APP_SOCKET_URL` to your backend URL
-2. Build: `npm run build`
-3. Deploy the `build/` folder
-
----
-
-## 📦 Tech Stack
-
-| Layer | Technology |
-|-------|------------|
-| Backend runtime | Node.js + Express.js |
-| Real-time | Socket.IO |
-| Database | MongoDB + Mongoose |
-| Cache | Redis (optional) |
-| Auth | JWT + bcrypt |
-| File storage | Cloudinary |
-| Frontend | React 18 |
-| Styling | Tailwind CSS |
-| State management | Zustand |
-| Animations | Framer Motion |
-| Forms | React Hook Form + Zod |
-| HTTP client | Axios |
+- Messages are deleted 10 days after they are sent (a TTL index in `models/Message.js`).
+- One session per user: signing in on a second device ends the first one at its next refresh.
+- Online presence is kept in the server's memory, so only one server instance can run.
+- Email addresses are not verified at sign-up.
+- Messages are not end-to-end encrypted.
+- The client has no tests and still has lint warnings.

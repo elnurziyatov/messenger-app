@@ -2,6 +2,7 @@ const { verifyAccessToken } = require('../utils/jwt.utils');
 const User = require('../models/User');
 const Message = require('../models/Message');
 const Chat = require('../models/Chat');
+const { isChatMember, isId } = require('../utils/chatAccess');
 
 // Map userId -> Set of socketIds
 const onlineUsers = new Map();
@@ -107,8 +108,12 @@ const setupSocket = (io) => {
       }
     });
 
+    // A socket is only ever in the rooms of its own chats, see chat:join.
+    const inRoom = (chatId) => socket.rooms.has(`chat:${chatId}`);
+
     // ── TYPING ───────────────────────────────────────────────────────
     socket.on('typing:start', ({ chatId }) => {
+      if (!inRoom(chatId)) return;
       socket.to(`chat:${chatId}`).emit('typing:start', {
         chatId,
         userId,
@@ -117,20 +122,26 @@ const setupSocket = (io) => {
     });
 
     socket.on('typing:stop', ({ chatId }) => {
+      if (!inRoom(chatId)) return;
       socket.to(`chat:${chatId}`).emit('typing:stop', { chatId, userId });
     });
 
     socket.on('recording:start', ({ chatId }) => {
+      if (!inRoom(chatId)) return;
       socket.to(`chat:${chatId}`).emit('recording:start', { chatId, userId, userName: socket.user.publicName });
     });
 
     socket.on('recording:stop', ({ chatId }) => {
+      if (!inRoom(chatId)) return;
       socket.to(`chat:${chatId}`).emit('recording:stop', { chatId, userId });
     });
 
     // ── SEEN/DELIVERED ────────────────────────────────────────────────
     socket.on('messages:seen', async ({ chatId, messageIds }) => {
       try {
+        if (!Array.isArray(messageIds) || !messageIds.every(isId)) return;
+        if (!(await isChatMember(chatId, userId))) return;
+
         await Message.updateMany(
           { _id: { $in: messageIds }, chat: chatId, sender: { $ne: userId } },
           { $addToSet: { seenBy: { user: userId, at: new Date() } }, status: 'seen' }
@@ -150,6 +161,7 @@ const setupSocket = (io) => {
     // ── EDIT MESSAGE ──────────────────────────────────────────────────
     socket.on('message:edit', async ({ messageId, content }, callback) => {
       try {
+        if (!isId(messageId)) return callback?.({ success: false });
         const message = await Message.findOne({ _id: messageId, sender: userId, type: 'text' });
         if (!message) return callback?.({ success: false });
 
@@ -169,8 +181,8 @@ const setupSocket = (io) => {
     // ── DELETE MESSAGE ────────────────────────────────────────────────
     socket.on('message:delete', async ({ messageId, deleteForEveryone }, callback) => {
       try {
-        const message = await Message.findById(messageId);
-        if (!message) return callback?.({ success: false });
+        const message = isId(messageId) ? await Message.findById(messageId) : null;
+        if (!message || !(await isChatMember(message.chat, userId))) return callback?.({ success: false });
 
         if (deleteForEveryone && message.sender.toString() === userId) {
           message.deletedForEveryone = true;
@@ -192,8 +204,8 @@ const setupSocket = (io) => {
     // ── REACT TO MESSAGE ──────────────────────────────────────────────
     socket.on('message:react', async ({ messageId, emoji }) => {
       try {
-        const message = await Message.findById(messageId);
-        if (!message) return;
+        const message = isId(messageId) ? await Message.findById(messageId) : null;
+        if (!message || !(await isChatMember(message.chat, userId))) return;
 
         const reaction = message.reactions.find(r => r.emoji === emoji);
         if (reaction) {
@@ -216,8 +228,12 @@ const setupSocket = (io) => {
     });
 
     // ── JOIN CHAT ROOM ────────────────────────────────────────────────
-    socket.on('chat:join', ({ chatId }) => {
-      socket.join(`chat:${chatId}`);
+    socket.on('chat:join', async ({ chatId }) => {
+      try {
+        if (await isChatMember(chatId, userId)) socket.join(`chat:${chatId}`);
+      } catch (error) {
+        console.error('chat:join error:', error);
+      }
     });
 
     // ── DISCONNECT ────────────────────────────────────────────────────
